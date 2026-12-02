@@ -1,0 +1,58 @@
+name: Sync GitHub Release Notes from CHANGELOG
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - 'CHANGELOG.md'
+
+permissions:
+  contents: write
+
+jobs:
+  sync-releases:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Sync matching releases from CHANGELOG.md
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const changelog = fs.readFileSync('CHANGELOG.md', 'utf8');
+            const { owner, repo } = context.repo;
+
+            // Parse all ## [vX.Y.Z] sections from CHANGELOG.md
+            const sections = new Map();
+            const re = /^## \[([^\]]+)\]([^\n]*)\n([\s\S]*?)(?=^## \[|(?![\s\S]))/gm;
+            let m;
+            while ((m = re.exec(changelog)) !== null) {
+              const tag = m[1].trim();
+              const body = m[3].trim();
+              sections.set(tag, body);
+            }
+
+            const { data: releases } = await github.rest.repos.listReleases({
+              owner,
+              repo,
+              per_page: 20,
+            });
+
+            for (const rel of releases) {
+              const sectionBody = sections.get(rel.tag_name);
+              if (!sectionBody) continue;
+              const fullBody = `${sectionBody}\n\n---\n**完整变更记录**：[CHANGELOG.md](https://github.com/${owner}/${repo}/blob/main/CHANGELOG.md)`;
+              await github.rest.repos.updateRelease({
+                owner,
+                repo,
+                release_id: rel.id,
+                name: `AoE4 Copilot ${rel.tag_name}`,
+                body: fullBody,
+              });
+              core.info(`Updated release ${rel.tag_name}`);
+            }

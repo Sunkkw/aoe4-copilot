@@ -82,6 +82,7 @@ npm run pack:win
 - 内置流程参考并标注来源自开源社区 [AoE4Guides](https://aoe4guides.com/) 及各位社区作者的公开攻略，点击攻略内链接可直达原页面支持原作者。
 - Age of Empires IV © Microsoft Corporation. AoE4 Copilot is an unofficial fan-made utility created under Microsoft's [Game Content Usage Rules](https://www.xbox.com/en-US/developers/rules) and is not endorsed by or affiliated with Microsoft, World's Edge, or Relic Entertainment.
 
-## License
+## License & Changelog
 
-[MIT](./LICENSE)
+- 更新日志：[CHANGELOG.md](./CHANGELOG.md)
+- 开源协议：[MIT](./LICENSE)
