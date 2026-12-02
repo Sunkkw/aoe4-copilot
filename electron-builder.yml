@@ -1,5 +1,6 @@
 appId: com.aoe4.copilot
 productName: AoE4 Copilot
+publish: null
 directories:
   output: release
 files:
@@ -8,7 +9,7 @@ files:
   - build/icon.png
   - package.json
 win:
-  icon: build/icon.ico
+  icon: build/icon.png
   target:
     - target: portable
       arch:
