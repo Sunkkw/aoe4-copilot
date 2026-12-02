@@ -126,7 +126,7 @@ const ICON_TOKEN_RULES: Array<{
   { pattern: /^boar$/i, en: 'boar', zh: '野猪' },
   { pattern: /^cattle$/i, en: 'cattle', zh: '牛' },
   { pattern: /^supervise$/i, en: 'Supervise', zh: '监督', hotkeyRef: 'zhuxi_supervise' },
-  { pattern: /^repair$/i, en: 'repair', zh: '维修' },
+  { pattern: /^repair$/i, en: 'build', zh: '建造' },
 
   // Worker & Economy buildings
   { pattern: /\bmounted[-_ ]villager\b/i, en: 'Mounted Villager', zh: '骑马农民', hotkeyRef: 'train_villager' },
@@ -137,6 +137,7 @@ const ICON_TOKEN_RULES: Array<{
   { pattern: /\bpasture[-_ ]and[-_ ]loom\b/i, en: 'Pasture and Loom', zh: '牧场与织机' },
   { pattern: /\bbondi\b/i, en: 'Bondi', zh: '邦迪长矛', hotkeyRef: 'longhouse_bondi' },
   { pattern: /\bhirdman\b/i, en: 'Hirdman', zh: '维京亲卫' },
+  { pattern: /\bjylland[-_ ]knight\b/i, en: 'Jylland Knight', zh: '日德兰骑士', hotkeyRef: 'train_knight' },
   { pattern: /\bberserker\b/i, en: 'Berserker', zh: '狂战士' },
   { pattern: /\bshield[-_ ]?maiden\b/i, en: 'Shieldmaiden', zh: '盾女' },
   { pattern: /\bvolur\b/i, en: 'Volur', zh: '维京女巫' },
@@ -347,10 +348,13 @@ export function hasEnglishOrMixedText(order: BuildOrder): boolean {
   return latinWords >= 4;
 }
 
+const RESOURCE_ONLY_ACTION_EN = 'Adjust villagers to this resource split';
+const RESOURCE_ONLY_ACTION_ZH = '按上方配比调整农民';
+
 function cleanActionText(
   raw: string,
   tokenLang: 'en' | 'zh'
-): BuildAction {
+): BuildAction | null {
   const refs = new Set<string>();
 
   // Replace @folder/icon-name.(webp|png|jpg|svg)@ tokens cleanly
@@ -386,8 +390,10 @@ function cleanActionText(
     .replace(/\s+/g, ' ')
     .trim();
 
+  if (!cleaned) return null;
+
   return {
-    text: cleaned || (tokenLang === 'zh' ? '执行该步骤操作' : 'Continue build order'),
+    text: cleaned,
     refs: refs.size > 0 ? Array.from(refs).slice(0, 3) : undefined,
   };
 }
@@ -432,7 +438,6 @@ function preNormalizeForZhTranslation(text: string): string {
       .replace(/\b(build|add|place|drop|make|a|the|stone)\s+keep\b/gi, '$1 Fortress')
       // Normalize resource splits like "6 / 2 split"
       .replace(/\b(\d+)\s*\/\s*(\d+)\s+split\b/gi, '$1 food and $2 wood split')
-      .replace(/\bFollow resource split\b/gi, 'Continue following the resource allocation')
       // Normalize shorthand connectors
       .replace(/\bvs\.?\b/gi, 'against')
       .replace(/\s*\+\s*/g, ' and ')
@@ -453,7 +458,7 @@ function postPolishZhText(text: string): string {
     [/弓箭靶场|射箭场/g, '靶场'],
     [/前哨站/g, '哨站'],
     [/遗物/g, '圣物'],
-    [/集合点/g, '集结点'],
+    [/集合点|反弹点/g, '集结点'],
     [/将集结点设置为|设置集结点到|设置集结点为/g, '集结到'],
     [/遵循资源分割/g, '按资源配农继续推进'],
     [/构建/g, '建造'],
@@ -585,9 +590,18 @@ export function parseAoE4GuidesObject(
   const effectiveLang: BuildLanguage = sourceAlreadyZh ? 'zh' : requestedLang === 'en' ? 'en' : 'en';
 
   let runningAge: AgePhase = '黑暗时代';
-  const steps: BuildStep[] = rawSteps.map((step, index) => {
+  const steps: BuildStep[] = [];
+  const baseTs = Date.now();
+
+  for (const step of rawSteps) {
     runningAge = mapAge(step.age, runningAge);
     const res = (step.resources ?? step.villagers ?? {}) as Record<string, unknown>;
+    const food = Math.max(0, Number(res.food ?? 0) || 0);
+    const wood = Math.max(0, Number(res.wood ?? 0) || 0);
+    const gold = Math.max(0, Number(res.gold ?? 0) || 0);
+    const stone = Math.max(0, Number(res.stone ?? 0) || 0);
+    const totalRes = food + wood + gold + stone;
+
     const rawNotes = step.notes ?? step.nodes ?? step.actions ?? [];
     const actions: BuildAction[] = Array.isArray(rawNotes)
       ? rawNotes
@@ -599,13 +613,22 @@ export function parseAoE4GuidesObject(
                   iconTokenLang
                 )
           )
-          .filter((a) => a.text.length > 0)
-      : [cleanActionText(String(rawNotes), iconTokenLang)];
+          .filter((a): a is BuildAction => a !== null && a.text.length > 0)
+      : (() => {
+          const single = cleanActionText(String(rawNotes), iconTokenLang);
+          return single ? [single] : [];
+        })();
 
+    // Filter out pure visual spacer / empty rows left in AoE4Guides tables
+    if (actions.length === 0 && totalRes === 0) {
+      continue;
+    }
+
+    const stepNum = steps.length + 1;
     const rawTime = typeof step.time === 'string' ? step.time.trim() : '';
     const formattedTime = rawTime.startsWith(':')
       ? `0${rawTime}`
-      : rawTime || (effectiveLang === 'en' ? `Step ${index + 1}` : `步骤 ${index + 1}`);
+      : rawTime || (effectiveLang === 'en' ? `Step ${stepNum}` : `步骤 ${stepNum}`);
 
     const vilCount = Number(step.villager_count);
     const popCount = Number(step.population_count);
@@ -620,27 +643,33 @@ export function parseAoE4GuidesObject(
             : `人口 ${popCount}`
           : undefined;
 
-    return {
-      id: `imp-${Date.now()}-${index}`,
+    steps.push({
+      id: `imp-${baseTs}-${stepNum}`,
       age: runningAge,
       time: formattedTime,
       villagerHint,
-      villagers: {
-        food: Math.max(0, Number(res.food ?? 0) || 0),
-        wood: Math.max(0, Number(res.wood ?? 0) || 0),
-        gold: Math.max(0, Number(res.gold ?? 0) || 0),
-        stone: Math.max(0, Number(res.stone ?? 0) || 0),
-      },
+      villagers: { food, wood, gold, stone },
       actions:
         actions.length > 0
           ? actions
-          : [{ text: effectiveLang === 'en' ? 'Follow resource split' : '按照资源配农推进' }],
-    };
-  });
+          : [
+              {
+                text:
+                  effectiveLang === 'en'
+                    ? RESOURCE_ONLY_ACTION_EN
+                    : RESOURCE_ONLY_ACTION_ZH,
+              },
+            ],
+    });
+  }
 
-  const cleanTitle = cleanActionText(rawTitle, iconTokenLang).text;
+  if (steps.length === 0) {
+    return { error: '该攻略中没有有效的步骤内容，请检查原网页。' };
+  }
+
+  const cleanTitle = cleanActionText(rawTitle, iconTokenLang)?.text ?? rawTitle;
   const cleanSummary = summaryRaw
-    ? cleanActionText(summaryRaw, iconTokenLang).text.slice(0, 160)
+    ? (cleanActionText(summaryRaw, iconTokenLang)?.text ?? summaryRaw).slice(0, 160)
     : effectiveLang === 'en'
       ? 'Imported from AoE4Guides'
       : '从 AoE4Guides 导入的社区攻略';
@@ -691,6 +720,15 @@ export async function translateBuildOrderToChinese(
   ) => {
     const trimmed = raw.trim();
     if (!trimmed) return;
+    if (trimmed === RESOURCE_ONLY_ACTION_EN || trimmed === RESOURCE_ONLY_ACTION_ZH) {
+      slots.push({
+        ...meta,
+        masked: RESOURCE_ONLY_ACTION_ZH,
+        placeholders: new Map(),
+        needsTranslation: false,
+      });
+      return;
+    }
     const prepped = preNormalizeForZhTranslation(trimmed);
     const { masked, placeholders, needsTranslation } = protectAoE4Glossary(prepped);
     slots.push({

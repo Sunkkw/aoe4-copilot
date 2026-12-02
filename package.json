@@ -1,6 +1,6 @@
 {
   "name": "aoe4-copilot",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Age of Empires IV compliant transparent overlay copilot for beginners",
   "author": "AOE4 Copilot",
   "main": "dist-electron/main.js",

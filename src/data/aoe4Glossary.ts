@@ -287,6 +287,7 @@ export const AOE4_GLOSSARY_ENTRIES: GlossaryEntry[] = [
   { terms: ['Ghillie', 'Ghillies'], zh: '高地猎兵' },
   { terms: ['Kirkman', 'Kirkmen'], zh: '苏格兰教士' },
   { terms: ['Hirdman', 'Hirdmen'], zh: '维京亲卫' },
+  { terms: ['Jylland Knight', 'Jylland Knights'], zh: '日德兰骑士' },
   { terms: ['Shieldmaiden', 'Shieldmaidens', 'Shield-Maiden'], zh: '盾女' },
   { terms: ['Berserker', 'Berserkers'], zh: '狂战士' },
   { terms: ['Bondi'], zh: '邦迪长矛' },
