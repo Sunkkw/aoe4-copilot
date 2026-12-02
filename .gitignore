@@ -1,0 +1,14 @@
+node_modules/
+dist/
+dist-electron/
+release/
+.DS_Store
+*.log
+
+# Local UI prototyping / design review scratch files
+design-demos/
+polish/
+design-spec.md
+directions.md
+direction-approved.md
+polish-log.md

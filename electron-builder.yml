@@ -1,0 +1,28 @@
+appId: com.aoe4.copilot
+productName: AoE4 Copilot
+directories:
+  output: release
+files:
+  - dist/**/*
+  - dist-electron/**/*
+  - build/icon.png
+  - package.json
+win:
+  icon: build/icon.ico
+  target:
+    - target: portable
+      arch:
+        - x64
+    - target: nsis
+      arch:
+        - x64
+  artifactName: "${productName}-${version}-${os}-${arch}-${target}.${ext}"
+portable:
+  artifactName: "AoE4-Copilot-Portable-${version}-win-x64.exe"
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  artifactName: "AoE4-Copilot-Setup-${version}-win-x64.exe"
+mac:
+  target:
+    - dir
