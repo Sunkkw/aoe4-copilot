@@ -7,6 +7,7 @@ import type {
   CivId,
 } from '../types';
 import { translateTexts } from '../utils/aoe4guidesApi';
+import { protectAoE4Glossary, restoreAoE4Glossary } from './aoe4Glossary';
 
 const CIV_ALIAS_MAP: Record<string, CivId> = {
   vikings: 'vikings',
@@ -131,6 +132,9 @@ const ICON_TOKEN_RULES: Array<{
   { pattern: /\bmounted[-_ ]villager\b/i, en: 'Mounted Villager', zh: '骑马农民', hotkeyRef: 'train_villager' },
   { pattern: /\bvillager(?:-[a-z]+)?\b/i, en: 'villager', zh: '农民', hotkeyRef: 'train_villager' },
   { pattern: /\blonghouse\b/i, en: 'Longhouse', zh: '长屋', hotkeyRef: 'build_longhouse' },
+  { pattern: /\bsacred[-_ ]grove\b/i, en: 'Sacred Grove', zh: '圣林' },
+  { pattern: /\bbee[-_ ]skeps\b/i, en: 'Bee Skeps', zh: '蜂箱' },
+  { pattern: /\bpasture[-_ ]and[-_ ]loom\b/i, en: 'Pasture and Loom', zh: '牧场与织机' },
   { pattern: /\bbondi\b/i, en: 'Bondi', zh: '邦迪长矛', hotkeyRef: 'longhouse_bondi' },
   { pattern: /\bhirdman\b/i, en: 'Hirdman', zh: '维京亲卫' },
   { pattern: /\bberserker\b/i, en: 'Berserker', zh: '狂战士' },
@@ -389,168 +393,78 @@ function cleanActionText(
 }
 
 /**
- * Normalizes AoE4 RTS shorthand and idioms BEFORE sending English text to machine translation,
- * preventing classic mistranslations ("Age up" -> "变老", "Train 2..." -> "2号列车", "Wood" -> "伍德").
+ * Normalizes AoE4 RTS shorthand and grammar idioms BEFORE protecting glossary terms
+ * and sending the remaining sentence skeleton to machine translation.
  */
 function preNormalizeForZhTranslation(text: string): string {
-  return text
-    .replace(/\btrain\s+(\d+|a\b|an\b|more\b|extra\b|your\b|[a-z]+)/gi, 'recruit $1')
-    .replace(/\b[Oo]pen\s+(?:with\s+)?([A-Z][a-z]+)/g, 'start producing $1')
-    .replace(/\bage\s+up\s+with\b/gi, 'advance to the next age by building')
-    .replace(/\bage\s+up\s+using\b/gi, 'advance to the next age using')
-    .replace(/\bage\s+up\s+to\b/gi, 'advance to')
-    .replace(/\bage\s+up\b/gi, 'advance to the next age')
-    .replace(/\b2\s*TC\b/gi, 'second town center')
-    .replace(/\b3\s*TC\b/gi, 'third town center')
-    .replace(/\bTC\b/g, 'town center')
-    .replace(/\bvills?\b/gi, 'villagers')
-    .replace(/\bvil\b/gi, 'villager')
-    .replace(/\bwoodline\b/gi, 'forest wood')
-    .replace(/\brally\s+new\s+villagers\s+to\b/gi, 'direct new villagers to gather')
-    .replace(/\brally\s+villagers\s+to\b/gi, 'direct new villagers to gather')
-    .replace(/\brally\s+TC\s+to\b/gi, 'set town center rally point to')
-    .replace(/\brally\s+to\b/gi, 'set rally point to')
-    .replace(/\bvs\.?\b/gi, 'against')
-    .replace(/\bMAA\b/g, 'Man-at-Arms')
-    .replace(/\bFC\b/g, 'Fast Castle')
-    .replace(/\bFF\b/g, 'Fast Feudal')
-    .replace(/\bFI\b/g, 'Fast Imperial')
-    .replace(/\bIO\b/g, 'Imperial Official')
-    .replace(/\brax\b/gi, 'barracks')
-    .replace(/\bxbows?\b/gi, 'crossbowmen')
-    .replace(/\bpro\s+scouts\b/gi, 'Professional Scouts')
-    .replace(/\s*\+\s*/g, ' and ')
-    // Lowercase resource words when capitalized mid-sentence so MT never treats "Wood" as a surname
-    .replace(/\b(Food|Wood|Gold|Stone|Deer|Sheep|Boar|Berries|Mill|House|Barracks|Stable|Market|Outpost|Farm)\b/g, (m) =>
-      m.toLowerCase()
-    );
+  return (
+    text
+      // Normalize leading decimal like ".75" -> "0.75" so MT never drops the decimal point
+      .replace(/(?<!\d)\.(\d+)/g, '0.$1')
+      // Normalize "Beasty build" / "Vikings build" -> "guide" (preventing "身材")
+      .replace(/\b(build)(?=\s*(?:$|[-–—|()]))/gi, 'build order')
+      // Normalize RTS "all the way into / into Castle/Feudal/Imperial" phrases
+      .replace(/\ball\s+the\s+way\s+into\s+castle(?:\s+age)?\b/gi, 'straight into Castle Age')
+      .replace(/\ball\s+the\s+way\s+into\s+feudal(?:\s+age)?\b/gi, 'straight into Feudal Age')
+      .replace(/\ball\s+the\s+way\s+into\s+imperial(?:\s+age)?\b/gi, 'straight into Imperial Age')
+      .replace(/\b(?:go\s+)?into\s+castle(?:\s+age)?\b/gi, 'transitioning to Castle Age')
+      .replace(/\b(?:go\s+)?into\s+feudal(?:\s+age)?\b/gi, 'transitioning to Feudal Age')
+      .replace(/\b(?:go\s+)?into\s+imperial(?:\s+age)?\b/gi, 'transitioning to Imperial Age')
+      .replace(/\bto\s+castle\b(?!\s+(?:age|of|gate))/gi, 'to Castle Age')
+      .replace(/\bin\s+castle\b(?!\s+(?:age|of|gate))/gi, 'in Castle Age')
+      .replace(/\b(?:go|going)\s+with\b/gi, 'choose')
+      .replace(/\b(?:go|going)\s+into\b/gi, 'transition to')
+      .replace(/\bpush\s+in\b/gi, 'attack during')
+      // Normalize age-up phrasing so MT never outputs "变老" or "合作"
+      .replace(/\bage\s+up\s+(?:with|using)\b/gi, 'advance to the next age by building')
+      .replace(/\bage\s+up\s+to\b/gi, 'advance to')
+      .replace(/\bage\s+up\b/gi, 'advance to the next age')
+      // Normalize verb "train" (preventing "列车") and "open" (preventing "打开")
+      .replace(/\btrain\s+(\d+|a\b|an\b|more\b|extra\b|your\b|[a-z]+)/gi, 'recruit $1')
+      .replace(/\b[Oo]pen\s+(?:with\s+)?([A-Z][a-z]+)/g, 'start producing $1')
+      // Normalize rally phrases cleanly
+      .replace(/\brally\s+(\d+)\s+(?:new\s+)?/gi, 'send $1 new ')
+      .replace(/\brally\s+(?:new\s+|newly\s+trained\s+)?(?:villagers?\s+)?(?:back\s+)?to\b/gi, 'set rally point to')
+      .replace(/\brally\s+TC\s+to\b/gi, 'set Town Center rally point to')
+      .replace(/\brally\s+until\b/gi, 'send new villagers until')
+      .replace(/^\s*rally\s+(?=[a-z])/i, 'set rally point to ')
+      // Normalize Keep (building) vs keep (verb)
+      .replace(/\b(build|add|place|drop|make|a|the|stone)\s+keep\b/gi, '$1 Fortress')
+      // Normalize resource splits like "6 / 2 split"
+      .replace(/\b(\d+)\s*\/\s*(\d+)\s+split\b/gi, '$1 food and $2 wood split')
+      .replace(/\bFollow resource split\b/gi, 'Continue following the resource allocation')
+      // Normalize shorthand connectors
+      .replace(/\bvs\.?\b/gi, 'against')
+      .replace(/\s*\+\s*/g, ' and ')
+  );
 }
 
 /**
- * Post-polishes translated Chinese text with official AoE4 Chinese terminology across all 25 civs.
+ * Final Chinese cleanup after restoring protected AOE## glossary placeholders.
  */
 function postPolishZhText(text: string): string {
   const replacements: Array<[RegExp, string]> = [
-    // Vikings & Scots (Raiders of the North)
-    [/Baugr\s*(?:Fort|堡垒?)|博格尔?堡垒?|鲍格尔?堡垒?/gi, '博格堡垒'],
-    [/Gullinn\s*(?:Temple|神庙)|古林神庙/gi, '古林神庙'],
-    [/Konungr\s*(?:Hall|大厅)/gi, '国王大厅'],
-    [/Valdemar\s*(?:Castle|城堡)/gi, '瓦尔德马城堡'],
-    [/Hirdman|赫德曼|希尔德曼/gi, '维京亲卫'],
-    [/Bondi|邦迪(?!长矛)/gi, '邦迪长矛'],
-    [/V[oö]lur|沃鲁尔|沃卢尔|沃尔瓦/gi, '维京女巫'],
-    [/Longhouse/gi, '长屋'],
-    [/Berserker/gi, '狂战士'],
-    [/Shieldmaiden/gi, '盾女'],
-    [/Pasture\s*(?:and|与|和)\s*Loom|牧场和织布机|牧场与织布机/gi, '牧场与织机'],
-    [/Tower\s*House/gi, '箭楼屋'],
-    [/Highland\s*Cattle/gi, '高地牛'],
-    [/Mustering\s*Hall/gi, '征召大厅'],
-    [/Fishpond/gi, '鱼塘'],
-    [/Kirkman/gi, '苏格兰教士'],
-    [/Gallowglass/gi, '加洛格拉斯重步'],
-    [/Ghillie/gi, '高地猎兵'],
-    [/Border\s*Reiver/gi, '边境劫掠骑'],
-    [/Snowdoun\s*Gate/gi, '斯诺登门'],
-    [/Stone\s*of\s*Destiny/gi, '命运之石'],
-
-    // Zhu Xi & Chinese & Jin
-    [/Meditation\s*Gardens/gi, '冥想花园'],
-    [/Jiangnan\s*Tower/gi, '江南塔'],
-    [/Mount\s*Lu\s*Academy/gi, '庐山书院'],
-    [/Shaolin\s*Monastery/gi, '少林寺'],
-    [/Shaolin\s*Monk/gi, '少林武僧'],
-    [/Zhuge\s*Nu|诸葛奴|诸葛怒/gi, '诸葛弩'],
-    [/Imperial\s*Official|帝国官员|帝国官吏/gi, '朝廷命官'],
-    [/Imperial\s*Academy/gi, '翰林院'],
-    [/Barbican\s*of\s*the\s*Sun/gi, '瓮城'],
-    [/Iron\s*Pagoda/gi, '铁浮屠'],
-    [/Mounted\s*Grenadier/gi, '骑乘手雷兵'],
-
-    // Classic & DLC landmarks / units
-    [/Council\s*Hall|议事厅/gi, '议会厅'],
-    [/Abbey\s*of\s*Kings/gi, '国王修道院'],
-    [/The\s*White\s*Tower|White\s*Tower/gi, '白塔'],
-    [/King'?s\s*Palace/gi, '国王宫殿'],
-    [/School\s*of\s*Cavalry/gi, '骑兵学校'],
-    [/Aachen\s*Chapel/gi, '亚琛教堂'],
-    [/Meinwerk\s*Palace/gi, '迈因韦克宫殿'],
-    [/Regnitz\s*Cathedral/gi, '雷格尼茨大教堂'],
-    [/Palace\s*of\s*Swabia/gi, '施瓦本宫殿'],
-    [/House\s*of\s*Wisdom/gi, '智慧宫'],
-    [/Kremlin/gi, '克里姆林'],
-    [/Golden\s*Gate/gi, '金门'],
-    [/High\s*Trade\s*House/gi, '高级贸易所'],
-    [/Deer\s*Stones/gi, '鹿石'],
-    [/The\s*Silver\s*Tree|Silver\s*Tree/gi, '银树'],
-    [/Ovoo/gi, '敖包'],
-    [/Pit\s*Mine/gi, '露天矿场'],
-    [/Military\s*School/gi, '军事学院'],
-    [/Cistern/gi, '蓄水池'],
-    [/Hunting\s*Cabin/gi, '狩猎小屋'],
-    [/Longbowm[ae]n/gi, '长弓兵'],
-    [/Royal\s*Knights?/gi, '皇家骑士'],
-    [/Keshiks?/gi, '怯薛骑兵'],
-    [/Varangian\s*Guards?/gi, '瓦兰吉卫队'],
-    [/Limitanei/gi, '边界兵'],
-    [/Cataphracts?/gi, '甲胄骑兵'],
-    [/Sipahi/gi, '西帕希骑兵'],
-    [/Janissar(?:y|ies)/gi, '耶尼切里'],
-    [/Mehter/gi, '军乐手'],
-    [/Desert\s*Raiders?/gi, '沙漠劫掠者'],
-    [/Donso/gi, '东索长矛'],
-    [/Javelin\s*Throwers?/gi, '标枪投掷手'],
-    [/Sofa/gi, '索法骑士'],
-    [/Onna[- ]?Bugeisha/gi, '薙刀女武者'],
-    [/Yumi\s*Ashigaru/gi, '和弓足轻'],
-    [/Samurai/gi, '武士'],
-    [/Yeom[ae]n/gi, '自耕农弓手'],
-    [/Hobilar/gi, '轻骑斥候'],
-    [/Demilancer/gi, '半甲枪骑'],
-    [/Ghulam/gi, '古拉姆'],
-    [/Ghazi\s*Raiders?/gi, '加齐劫掠骑'],
-    [/Jeanne\s*d'?Arc/gi, '贞德'],
-
-    // Techs, buildings, and classic MT mistranslation fixes
-    [/Wheelbarrow|独轮车/gi, '手推车'],
-    [/Double\s*Broadaxe?|双阔斧|双宽斧/gi, '双刃宽斧'],
-    [/Survival\s*Techniques|生存技巧/gi, '生存技术'],
-    [/Professional\s*Scouts/gi, '专业斥候'],
-    [/Specialized\s*Pick/gi, '专业矿镐'],
-    [/Horticulture/gi, '园艺学'],
-    [/Battering\s*Rams?|攻城槌|破城槌/gi, '冲车'],
-    [/Springalds?|弹簧弩|弹簧炮/gi, '扭力弩炮'],
-    [/Mangonels?/gi, '投石车'],
-    [/Town\s*Center|市中心|(?<!城)镇中心/gi, '城镇中心'],
-    [/城城镇中心/g, '城镇中心'],
+    [/与([^，。；：！？]{1,12})合作/g, '搭配$1'],
+    [/一直合作到/g, '一路过渡到'],
+    [/城堡要塞|Fortress/gi, '城堡'],
+    [/城镇中心\s*城镇中心|城城镇中心/g, '城镇中心'],
     [/采矿营地/g, '采矿场'],
     [/伐木营地/g, '伐木场'],
     [/弓箭靶场|射箭场/g, '靶场'],
-    [/木栅栏|栅栏墙/g, '木墙'],
     [/前哨站/g, '哨站'],
     [/遗物/g, '圣物'],
-    [/神圣树林|神圣林地|Sacred\s*Groves?/gi, '圣林'],
-    [/英格利希/g, '英格兰'],
-    [/兰卡斯特/g, '兰开斯特'],
-    [/地标建筑商/g, '造地标的村民'],
     [/集合点/g, '集结点'],
-    [/将集结点设置为|设置集结点到/g, '集结到'],
-    [/金币/g, '黄金'],
+    [/将集结点设置为|设置集结点到|设置集结点为/g, '集结到'],
+    [/遵循资源分割/g, '按资源配农继续推进'],
+    [/构建/g, '建造'],
+    [/发送(\s*\d*\s*(?:个|名)?(?:新的)?(?:木材|食物|金矿|石料|羊群|地标)?农民)/g, '派$1'],
     [/颗木材/g, '木材'],
     [/变老/g, '升级时代'],
-    [/培训村民/g, '训练村民'],
-    [/送新(?:训练的)?村民去?(?:吃饭|吃东西)/g, '新农民集结到食物'],
-    [/转移到伍德/g, '转去伐木'],
-    [/在木头上/g, '伐木'],
-    [/\b2\s*TC\b/gi, '双城镇中心'],
-    [/\bTC\b/g, '城镇中心'],
-    [/Fast\s*Castle/gi, '速城堡'],
-    [/Fast\s*Feudal/gi, '速封建'],
-    [/Fast\s*Imperial/gi, '速帝王'],
-    [/Dark\s*Age/gi, '黑暗时代'],
-    [/Feudal\s*Age/gi, '封建时代'],
-    [/Castle\s*Age/gi, '城堡时代'],
-    [/Imperial\s*Age/gi, '帝王时代'],
+    [/培训农民|培训村民/g, '训练农民'],
+    [/送新(?:训练的)?(?:农民|村民)去?(?:吃饭|吃东西)/g, '新农民集结到食物'],
+    [/加入生产队列牛/g, '排队买牛'],
+    [/球探/g, '斥候'],
+    [/大厦/g, '塔'],
   ];
 
   let out = text;
@@ -559,6 +473,8 @@ function postPolishZhText(text: string): string {
   }
   return out
     .replace(/([\u4e00-\u9fff])\s+([\u4e00-\u9fff])/g, '$1$2')
+    .replace(/([\u4e00-\u9fff])\s+(\d)/g, '$1 $2')
+    .replace(/(\d)\s+([\u4e00-\u9fff])/g, '$1 $2')
     .replace(/\s+([，。；：！？、）】])/g, '$1')
     .replace(/([（【])\s+/g, '$1')
     .replace(/\s{2,}/g, ' ')
@@ -754,16 +670,20 @@ export function parseAoE4GuidesObject(
 export async function translateBuildOrderToChinese(
   order: BuildOrder
 ): Promise<{ ok: boolean; order?: BuildOrder; warning?: string }> {
-  const flatTexts: string[] = [];
-  const slots: Array<{
+  interface TranslationSlot {
     kind: 'title' | 'summary' | 'action' | 'note';
     stepIdx?: number;
     actionIdx?: number;
-  }> = [];
+    masked: string;
+    placeholders: Map<string, string>;
+    needsTranslation: boolean;
+  }
+
+  const slots: TranslationSlot[] = [];
 
   const pushText = (
     raw: string,
-    slot: {
+    meta: {
       kind: 'title' | 'summary' | 'action' | 'note';
       stepIdx?: number;
       actionIdx?: number;
@@ -771,8 +691,14 @@ export async function translateBuildOrderToChinese(
   ) => {
     const trimmed = raw.trim();
     if (!trimmed) return;
-    flatTexts.push(preNormalizeForZhTranslation(trimmed));
-    slots.push(slot);
+    const prepped = preNormalizeForZhTranslation(trimmed);
+    const { masked, placeholders, needsTranslation } = protectAoE4Glossary(prepped);
+    slots.push({
+      ...meta,
+      masked,
+      placeholders,
+      needsTranslation,
+    });
   };
 
   pushText(order.title, { kind: 'title' });
@@ -786,16 +712,37 @@ export async function translateBuildOrderToChinese(
     }
   });
 
-  if (flatTexts.length === 0) {
+  if (slots.length === 0) {
     return { ok: true, order: { ...order, language: 'zh' } };
   }
 
-  const res = await translateTexts(flatTexts, 'zh-CN');
-  if (!res.ok || !res.translations || res.translations.length !== flatTexts.length) {
-    return {
-      ok: false,
-      warning: res.error ?? '在线翻译服务暂不可达，已保留纯英文原版',
-    };
+  // Only send slots that actually have non-glossary English words left to translate
+  const remoteSlotIndices: number[] = [];
+  const remoteTexts: string[] = [];
+  slots.forEach((slot, idx) => {
+    if (slot.needsTranslation) {
+      remoteSlotIndices.push(idx);
+      remoteTexts.push(slot.masked);
+    }
+  });
+
+  const translatedMasked = slots.map((s) => s.masked);
+
+  if (remoteTexts.length > 0) {
+    const res = await translateTexts(remoteTexts, 'zh-CN');
+    if (
+      !res.ok ||
+      !res.translations ||
+      res.translations.length !== remoteTexts.length
+    ) {
+      return {
+        ok: false,
+        warning: res.error ?? '在线翻译服务暂不可达，已保留纯英文原版',
+      };
+    }
+    remoteSlotIndices.forEach((slotIdx, i) => {
+      translatedMasked[slotIdx] = res.translations![i] ?? slots[slotIdx].masked;
+    });
   }
 
   let nextTitle = order.title;
@@ -810,7 +757,11 @@ export async function translateBuildOrderToChinese(
   }));
 
   slots.forEach((slot, i) => {
-    const polished = postPolishZhText(res.translations![i] ?? '');
+    const restored = restoreAoE4Glossary(
+      translatedMasked[i] ?? '',
+      slot.placeholders
+    );
+    const polished = postPolishZhText(restored);
     if (!polished) return;
     if (slot.kind === 'title') {
       nextTitle = polished;

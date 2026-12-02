@@ -425,7 +425,8 @@ function setupIpc(): void {
     'https://aoe4-guides-api-7h2vti5ckq-ey.a.run.app';
   const apiCache = new Map<string, { ts: number; data: unknown }>();
 
-  // Persistent on-disk translation cache so every translated sentence/build is translated at most once
+  // Persistent on-disk translation cache (v2: AoE4 placeholder-protected glossary format)
+  const TRANSLATE_CACHE_VERSION = 2;
   const TRANSLATE_CACHE_MAX = 4000;
   const translateCachePath = path.join(
     app.getPath('userData'),
@@ -441,12 +442,17 @@ function setupIpc(): void {
     try {
       if (!fs.existsSync(translateCachePath)) return;
       const raw = fs.readFileSync(translateCachePath, 'utf-8');
-      const parsed = JSON.parse(raw) as Record<string, string>;
-      if (parsed && typeof parsed === 'object') {
-        for (const [k, v] of Object.entries(parsed)) {
-          if (typeof v === 'string' && v.trim()) {
-            translateCache.set(k, v);
-          }
+      const parsed = JSON.parse(raw) as {
+        version?: number;
+        entries?: Record<string, string>;
+      };
+      // Drop stale v1 cache entries automatically when glossary pipeline upgrades
+      if (parsed?.version !== TRANSLATE_CACHE_VERSION || !parsed.entries) {
+        return;
+      }
+      for (const [k, v] of Object.entries(parsed.entries)) {
+        if (typeof v === 'string' && v.trim()) {
+          translateCache.set(k, v);
         }
       }
     } catch {
@@ -467,8 +473,11 @@ function setupIpc(): void {
         translateCache.delete(oldestKey);
       }
       fs.mkdirSync(path.dirname(translateCachePath), { recursive: true });
-      const obj = Object.fromEntries(translateCache.entries());
-      fs.writeFileSync(translateCachePath, JSON.stringify(obj), 'utf-8');
+      const payload = {
+        version: TRANSLATE_CACHE_VERSION,
+        entries: Object.fromEntries(translateCache.entries()),
+      };
+      fs.writeFileSync(translateCachePath, JSON.stringify(payload), 'utf-8');
     } catch (err) {
       console.error('Failed to persist translate cache:', err);
     }
@@ -506,10 +515,12 @@ function setupIpc(): void {
   }
 
   function looksUntranslatedToZh(src: string, out: string): boolean {
-    const srcLatin = (src.match(/[a-zA-Z]{2,}/g) ?? []).length;
+    const cleanSrc = src.replace(/AOE\s*\d{2}/gi, ' ');
+    const cleanOut = out.replace(/AOE\s*\d{2}/gi, ' ');
+    const srcLatin = (cleanSrc.match(/[a-zA-Z]{2,}/g) ?? []).length;
     if (srcLatin < 2) return false;
-    const outCjk = (out.match(/[\u4e00-\u9fff]/g) ?? []).length;
-    const outLatinWords = (out.match(/[a-zA-Z]{3,}/g) ?? []).length;
+    const outCjk = (cleanOut.match(/[\u4e00-\u9fff]/g) ?? []).length;
+    const outLatinWords = (cleanOut.match(/[a-zA-Z]{3,}/g) ?? []).length;
     if (outCjk === 0 && outLatinWords >= 2) return true;
     return outLatinWords >= 3 && outLatinWords * 2 > outCjk;
   }
